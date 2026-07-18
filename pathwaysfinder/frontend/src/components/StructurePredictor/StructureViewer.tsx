@@ -7,6 +7,10 @@ interface StructureViewerProps {
   title?: string
   /** Viewer height in px when not fullscreen. Default 460. */
   height?: number
+  /** Show the interactive amino-acid sequence strip below the viewer. */
+  showSequence?: boolean
+  /** Compact mode trims toolbar labels for small (gallery) tiles. */
+  compact?: boolean
 }
 
 type Representation = 'cartoon' | 'surface' | 'stick' | 'sphere' | 'ballstick' | 'line'
@@ -16,6 +20,20 @@ interface StructureStats {
   atoms: number
   residues: number
   chains: number
+}
+
+interface ResidueInfo {
+  chain: string
+  resi: number
+  resn: string
+  code: string
+  plddt: number | null
+}
+
+const AA3TO1: Record<string, string> = {
+  ALA: 'A', ARG: 'R', ASN: 'N', ASP: 'D', CYS: 'C', GLN: 'Q', GLU: 'E', GLY: 'G',
+  HIS: 'H', ILE: 'I', LEU: 'L', LYS: 'K', MET: 'M', PHE: 'F', PRO: 'P', SER: 'S',
+  THR: 'T', TRP: 'W', TYR: 'Y', VAL: 'V',
 }
 
 const REPRESENTATIONS: { id: Representation; label: string }[] = [
@@ -35,6 +53,8 @@ const COLOR_MODES: { id: ColorMode; label: string }[] = [
   { id: 'element', label: 'Element' },
 ]
 
+const HIGHLIGHT = '#f43f5e'
+
 /** How long to wait for the 3Dmol CDN global to appear before giving up. */
 const DMOL_WAIT_MS = 6000
 
@@ -42,11 +62,19 @@ function get3Dmol(): any | null {
   return (window as any).$3Dmol ?? null
 }
 
+/** pLDDT ramp colour for the sequence strip (matches the 3D 'confidence' mode). */
+function plddtColor(v: number | null): string {
+  if (v == null) return '#cbd5e1'
+  if (v >= 90) return '#0053D6'
+  if (v >= 70) return '#65CBF3'
+  if (v >= 50) return '#FFDB13'
+  return '#FF7D45'
+}
+
 /** Resolve the colour part of a 3Dmol style for a given colour mode. */
 function colorSpec(mode: ColorMode): Record<string, unknown> {
   switch (mode) {
     case 'confidence':
-      // AlphaFold-style pLDDT ramp via the CIF b-factor column: high = blue.
       return { colorscheme: { prop: 'b', gradient: 'rwb', min: 0, max: 100 } }
     case 'spectrum':
       return { color: 'spectrum' }
@@ -59,7 +87,13 @@ function colorSpec(mode: ColorMode): Record<string, unknown> {
   }
 }
 
-export function StructureViewer({ jobId, title, height = 460 }: StructureViewerProps) {
+export function StructureViewer({
+  jobId,
+  title,
+  height = 460,
+  showSequence = true,
+  compact = false,
+}: StructureViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<any>(null)
 
@@ -72,9 +106,8 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [stats, setStats] = useState<StructureStats | null>(null)
+  const [residues, setResidues] = useState<ResidueInfo[]>([])
 
-  // Refs so the load effect always reads the latest UI selections without
-  // re-running (and re-fetching) the whole structure.
   const representationRef = useRef(representation)
   const colorModeRef = useRef(colorMode)
   const darkBgRef = useRef(darkBg)
@@ -91,7 +124,6 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
     viewer.setStyle({}, {})
 
     const c = colorSpec(mode)
-
     switch (rep) {
       case 'cartoon':
         viewer.setStyle({}, { cartoon: { ...c } })
@@ -113,6 +145,28 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
         viewer.addSurface($3Dmol.SurfaceType.VDW, { opacity: 0.78, ...c }, {})
         break
     }
+    viewer.render()
+  }, [])
+
+  const highlightResidue = useCallback((chain: string, resi: number) => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    applyStyle(representationRef.current, colorModeRef.current)
+    viewer.addStyle(
+      { chain, resi },
+      { stick: { radius: 0.3, color: HIGHLIGHT }, sphere: { scale: 0.45, color: HIGHLIGHT } }
+    )
+    viewer.render()
+  }, [applyStyle])
+
+  const clearHighlight = useCallback(() => {
+    applyStyle(representationRef.current, colorModeRef.current)
+  }, [applyStyle])
+
+  const zoomResidue = useCallback((chain: string, resi: number) => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    viewer.zoomTo({ chain, resi })
     viewer.render()
   }, [])
 
@@ -140,6 +194,7 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
       setLoading(true)
       setError(null)
       setStats(null)
+      setResidues([])
       try {
         const $3Dmol = await waitFor3Dmol()
         if (cancelled || !containerRef.current) return
@@ -157,18 +212,65 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
 
         const model = viewer.addModel(cifData, 'cif')
 
-        // Structure stats for the info bar.
+        // Structure stats + residue list for the sequence strip.
         try {
           const atoms: any[] = model.selectedAtoms({})
           const chains = new Set<string>()
-          const residues = new Set<string>()
+          const seen = new Set<string>()
+          const resList: ResidueInfo[] = []
           for (const a of atoms) {
             chains.add(a.chain)
-            residues.add(`${a.chain}:${a.resi}`)
+            const key = `${a.chain}:${a.resi}`
+            if (!seen.has(key)) {
+              seen.add(key)
+              const resn = (a.resn || '').toUpperCase()
+              resList.push({
+                chain: a.chain,
+                resi: a.resi,
+                resn,
+                code: AA3TO1[resn] ?? 'X',
+                plddt: typeof a.b === 'number' ? a.b : null,
+              })
+            }
           }
-          setStats({ atoms: atoms.length, residues: residues.size, chains: chains.size })
+          setStats({ atoms: atoms.length, residues: resList.length, chains: chains.size })
+          setResidues(resList)
         } catch {
-          /* stats are best-effort */
+          /* best-effort */
+        }
+
+        // Hover labels: residue id + pLDDT.
+        try {
+          viewer.setHoverable(
+            {},
+            true,
+            (atom: any) => {
+              if (!atom) return
+              if (!atom.__label) {
+                const plddt = typeof atom.b === 'number' ? `  ·  pLDDT ${atom.b.toFixed(0)}` : ''
+                atom.__label = viewer.addLabel(
+                  `${atom.resn}${atom.resi} (${atom.chain})${plddt}`,
+                  {
+                    position: atom,
+                    backgroundColor: '#0f172a',
+                    backgroundOpacity: 0.85,
+                    fontColor: 'white',
+                    fontSize: 11,
+                  }
+                )
+                viewer.render()
+              }
+            },
+            (atom: any) => {
+              if (atom && atom.__label) {
+                viewer.removeLabel(atom.__label)
+                delete atom.__label
+                viewer.render()
+              }
+            }
+          )
+        } catch {
+          /* hover is a nice-to-have */
         }
 
         applyStyle(representationRef.current, colorModeRef.current)
@@ -191,7 +293,7 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
           viewer.spin(false)
           viewer.clear()
         } catch {
-          /* viewer may already be torn down */
+          /* already torn down */
         }
         viewerRef.current = null
       }
@@ -199,18 +301,15 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId])
 
-  // Re-style on representation / colour change.
   useEffect(() => {
     if (!loading && !error) applyStyle(representation, colorMode)
   }, [representation, colorMode, loading, error, applyStyle])
 
-  // Spin toggle.
   useEffect(() => {
     const viewer = viewerRef.current
     if (viewer) viewer.spin(spinning ? 'y' : false)
   }, [spinning])
 
-  // Background toggle.
   useEffect(() => {
     const viewer = viewerRef.current
     if (viewer) {
@@ -219,14 +318,12 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
     }
   }, [darkBg])
 
-  // Keep the fullscreen flag in sync with the browser and resize the canvas.
   useEffect(() => {
     const onFsChange = () => {
       const active = document.fullscreenElement === containerRef.current?.parentElement
       setFullscreen(active)
       const viewer = viewerRef.current
       if (viewer) {
-        // Give the layout a beat to settle before recomputing the canvas size.
         window.setTimeout(() => {
           viewer.resize()
           viewer.render()
@@ -248,11 +345,8 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
   const toggleFullscreen = () => {
     const shell = containerRef.current?.parentElement
     if (!shell) return
-    if (document.fullscreenElement) {
-      document.exitFullscreen()
-    } else {
-      shell.requestFullscreen?.()
-    }
+    if (document.fullscreenElement) document.exitFullscreen()
+    else shell.requestFullscreen?.()
   }
 
   const screenshot = () => {
@@ -266,10 +360,10 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
   }
 
   return (
-    <div className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-sm">
+    <div className="rounded-xl border border-gray-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-800 shadow-sm">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 bg-gray-50 border-b border-gray-200">
-        <ControlGroup label="Weergave">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 bg-gray-50 dark:bg-slate-900/60 border-b border-gray-200 dark:border-slate-700">
+        <ControlGroup label={compact ? '' : 'Weergave'}>
           {REPRESENTATIONS.map((r) => (
             <SegBtn key={r.id} active={representation === r.id} onClick={() => setRepresentation(r.id)}>
               {r.label}
@@ -277,7 +371,7 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
           ))}
         </ControlGroup>
 
-        <ControlGroup label="Kleur">
+        <ControlGroup label={compact ? '' : 'Kleur'}>
           {COLOR_MODES.map((m) => (
             <SegBtn key={m.id} active={colorMode === m.id} onClick={() => setColorMode(m.id)}>
               {m.label}
@@ -304,7 +398,7 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
           <a
             href={getStructureUrl(jobId)}
             download={`${jobId}.cif`}
-            className="px-2.5 py-1 text-xs font-medium bg-white text-gray-600 border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
+            className="px-2.5 py-1 text-xs font-medium bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 border border-gray-300 dark:border-slate-600 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors"
           >
             CIF
           </a>
@@ -313,17 +407,17 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
 
       {/* Viewer area */}
       <div
-        className="relative bg-slate-50"
+        className="relative bg-slate-50 dark:bg-slate-950"
         style={{ height: fullscreen ? 'calc(100vh - 96px)' : height }}
       >
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-50/90 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-50/90 dark:bg-slate-950/90 z-10">
             <div className="animate-spin rounded-full h-8 w-8 border-2 border-gray-300 border-t-bio-green-600" />
-            <span className="ml-3 text-gray-600 text-sm">Structuur laden…</span>
+            <span className="ml-3 text-gray-600 dark:text-slate-300 text-sm">Structuur laden…</span>
           </div>
         )}
         {error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-50 z-10 px-6">
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-50 dark:bg-slate-950 z-10 px-6">
             <div className="text-center max-w-md">
               <div className="mx-auto mb-2 w-9 h-9 rounded-full bg-red-100 flex items-center justify-center text-red-600 text-lg">
                 !
@@ -335,11 +429,21 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
         <div ref={containerRef} className="w-full h-full" style={{ position: 'relative' }} />
       </div>
 
+      {/* Sequence strip (item 3) */}
+      {showSequence && residues.length > 0 && (
+        <SequenceStrip
+          residues={residues}
+          onHover={highlightResidue}
+          onLeave={clearHighlight}
+          onClick={zoomResidue}
+        />
+      )}
+
       {/* Info bar: stats + adaptive legend */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2 bg-gray-50 border-t border-gray-200 text-xs">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2 bg-gray-50 dark:bg-slate-900/60 border-t border-gray-200 dark:border-slate-700 text-xs">
         {stats && (
-          <div className="flex items-center gap-3 text-gray-500">
-            {title && <span className="font-medium text-gray-700">{title}</span>}
+          <div className="flex items-center gap-3 text-gray-500 dark:text-slate-400">
+            {title && <span className="font-medium text-gray-700 dark:text-slate-200">{title}</span>}
             <span>{stats.chains} keten{stats.chains === 1 ? '' : 's'}</span>
             <span>{stats.residues} residuen</span>
             <span>{stats.atoms} atomen</span>
@@ -353,11 +457,65 @@ export function StructureViewer({ jobId, title, height = 460 }: StructureViewerP
   )
 }
 
+/* --------------------------- Sequence strip --------------------------- */
+
+function SequenceStrip({
+  residues,
+  onHover,
+  onLeave,
+  onClick,
+}: {
+  residues: ResidueInfo[]
+  onHover: (chain: string, resi: number) => void
+  onLeave: () => void
+  onClick: (chain: string, resi: number) => void
+}) {
+  // Group residues per chain so multi-chain complexes read cleanly.
+  const byChain = new Map<string, ResidueInfo[]>()
+  for (const r of residues) {
+    if (!byChain.has(r.chain)) byChain.set(r.chain, [])
+    byChain.get(r.chain)!.push(r)
+  }
+
+  return (
+    <div className="px-3 py-2 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-slate-500 mb-1">
+        Sequentie · hover = markeer in 3D, klik = zoom
+      </div>
+      <div className="max-h-24 overflow-y-auto space-y-1" onMouseLeave={onLeave}>
+        {[...byChain.entries()].map(([chain, list]) => (
+          <div key={chain} className="flex items-start gap-2">
+            <span className="text-[11px] font-mono text-gray-400 dark:text-slate-500 pt-0.5 shrink-0">
+              {chain}
+            </span>
+            <div className="font-mono text-[13px] leading-5 tracking-wide break-all">
+              {list.map((r) => (
+                <span
+                  key={`${r.chain}:${r.resi}`}
+                  onMouseEnter={() => onHover(r.chain, r.resi)}
+                  onClick={() => onClick(r.chain, r.resi)}
+                  title={`${r.resn}${r.resi}${r.plddt != null ? ` · pLDDT ${r.plddt.toFixed(0)}` : ''}`}
+                  className="cursor-pointer hover:bg-rose-200 dark:hover:bg-rose-500/40 rounded-sm"
+                  style={{ color: plddtColor(r.plddt) }}
+                >
+                  {r.code}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------- Legend ------------------------------- */
+
 function Legend({ mode }: { mode: ColorMode }) {
   if (mode === 'confidence') {
     return (
-      <div className="flex items-center gap-3 text-gray-500">
-        <span className="font-medium text-gray-600">Vertrouwen (pLDDT):</span>
+      <div className="flex items-center gap-3 text-gray-500 dark:text-slate-400">
+        <span className="font-medium text-gray-600 dark:text-slate-300">Vertrouwen (pLDDT):</span>
         <LegendChip color="#0053D6" label="Zeer hoog >90" />
         <LegendChip color="#65CBF3" label="Hoog 70–90" />
         <LegendChip color="#FFDB13" label="Laag 50–70" />
@@ -367,20 +525,20 @@ function Legend({ mode }: { mode: ColorMode }) {
   }
   if (mode === 'spectrum') {
     return (
-      <div className="flex items-center gap-2 text-gray-500">
-        <span className="font-medium text-gray-600">N-terminus</span>
+      <div className="flex items-center gap-2 text-gray-500 dark:text-slate-400">
+        <span className="font-medium text-gray-600 dark:text-slate-300">N-terminus</span>
         <span
           className="inline-block h-2.5 w-28 rounded"
           style={{ background: 'linear-gradient(90deg,#2b6cff,#00c2a8,#8ede4b,#ffd21e,#ff5a3c)' }}
         />
-        <span className="font-medium text-gray-600">C-terminus</span>
+        <span className="font-medium text-gray-600 dark:text-slate-300">C-terminus</span>
       </div>
     )
   }
   if (mode === 'secondary') {
     return (
-      <div className="flex items-center gap-3 text-gray-500">
-        <span className="font-medium text-gray-600">Secundaire structuur:</span>
+      <div className="flex items-center gap-3 text-gray-500 dark:text-slate-400">
+        <span className="font-medium text-gray-600 dark:text-slate-300">Secundaire structuur:</span>
         <LegendChip color="#ff5050" label="Helix" />
         <LegendChip color="#ffd700" label="Sheet" />
         <LegendChip color="#b0b0b0" label="Coil" />
@@ -388,9 +546,9 @@ function Legend({ mode }: { mode: ColorMode }) {
     )
   }
   if (mode === 'chain') {
-    return <span className="text-gray-500">Elke eiwitketen krijgt een eigen kleur.</span>
+    return <span className="text-gray-500 dark:text-slate-400">Elke eiwitketen krijgt een eigen kleur.</span>
   }
-  return <span className="text-gray-500">Standaard kleuring per element (C/N/O/S…).</span>
+  return <span className="text-gray-500 dark:text-slate-400">Standaard kleuring per element (C/N/O/S…).</span>
 }
 
 function LegendChip({ color, label }: { color: string; label: string }) {
@@ -402,31 +560,31 @@ function LegendChip({ color, label }: { color: string; label: string }) {
   )
 }
 
+/* ------------------------------ Controls ------------------------------ */
+
 function ControlGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-1.5">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{label}</span>
-      <div className="flex items-center gap-1 rounded-lg bg-white border border-gray-200 p-0.5">
+      {label && (
+        <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-slate-500">
+          {label}
+        </span>
+      )}
+      <div className="flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 p-0.5">
         {children}
       </div>
     </div>
   )
 }
 
-function SegBtn({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
+function SegBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       onClick={onClick}
       className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
-        active ? 'bg-bio-green-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
+        active
+          ? 'bg-bio-green-600 text-white shadow-sm'
+          : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-700'
       }`}
     >
       {children}
@@ -452,7 +610,7 @@ function IconBtn({
       className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
         active
           ? 'bg-bio-green-600 text-white border-bio-green-600'
-          : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+          : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-300 dark:border-slate-600 hover:bg-gray-100 dark:hover:bg-slate-700'
       }`}
     >
       {children}

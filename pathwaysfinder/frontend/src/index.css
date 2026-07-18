@@ -11,8 +11,17 @@ body {
   @apply bg-slate-50 text-gray-900;
 }
 
+.dark body {
+  @apply bg-slate-900 text-slate-100;
+}
+
 ::selection {
   @apply bg-bio-green-200 text-bio-green-900;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Hide the scrollbar on horizontally-scrolling tab bars while keeping scroll. */
