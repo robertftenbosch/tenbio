@@ -43,8 +43,16 @@ function App() {
 
   const activeMeta = TABS.find((t) => t.id === activeTab)!
 
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const toggleTheme = () => {
+    const next = !dark
+    setDark(next)
+    document.documentElement.classList.toggle('dark', next)
+    localStorage.setItem('theme', next ? 'dark' : 'light')
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 text-gray-900">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 text-gray-900 dark:text-slate-100">
       {/* Header */}
       <header className="bg-gradient-to-br from-bio-green-800 via-bio-green-700 to-emerald-600 text-white shadow-lg">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
@@ -55,11 +63,19 @@ function App() {
               Metabolic Pathway Designer — van doel naar bouwbaar construct
             </p>
           </div>
+          <button
+            onClick={toggleTheme}
+            title={dark ? 'Lichte modus' : 'Donkere modus'}
+            aria-label="Thema wisselen"
+            className="ml-auto shrink-0 w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center hover:bg-white/25 transition-colors"
+          >
+            {dark ? <IconSun /> : <IconMoon />}
+          </button>
         </div>
       </header>
 
       {/* Sticky tab bar */}
-      <div className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-gray-200 shadow-sm">
+      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-800/90 backdrop-blur border-b border-gray-200 dark:border-slate-700 shadow-sm">
         <nav className="max-w-7xl mx-auto px-2 sm:px-4 flex gap-1 overflow-x-auto no-scrollbar">
           {TABS.map((tab) => {
             const active = activeTab === tab.id
@@ -68,7 +84,9 @@ function App() {
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`group relative flex items-center gap-2 px-3 sm:px-4 py-3 whitespace-nowrap text-sm font-medium transition-colors ${
-                  active ? 'text-bio-green-700' : 'text-gray-500 hover:text-gray-800'
+                  active
+                    ? 'text-bio-green-700 dark:text-bio-green-400'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <span
@@ -105,8 +123,8 @@ function App() {
         )}
         {activeTab === 'search' && (
           <>
-            <h2 className="text-xl font-semibold text-gray-900 mb-2">Search Databases</h2>
-            <p className="text-gray-600 mb-6">
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-slate-100 mb-2">Search Databases</h2>
+            <p className="text-gray-600 dark:text-slate-300 mb-6">
               Zoek over lokale parts, KEGG-pathways, UniProt-eiwitten en iGEM BioBricks.
             </p>
             <UnifiedSearch onPredictStructure={navigateToStructure} />
@@ -127,8 +145,8 @@ function App() {
         )}
       </main>
 
-      <footer className="border-t border-gray-200 mt-12">
-        <div className="max-w-7xl mx-auto px-4 py-6 text-center text-gray-400 text-sm">
+      <footer className="border-t border-gray-200 dark:border-slate-700 mt-12">
+        <div className="max-w-7xl mx-auto px-4 py-6 text-center text-gray-400 dark:text-slate-500 text-sm">
           Tenbio — Metabolic Pathway Designer for Synthetic Biology
         </div>
       </footer>
@@ -216,6 +234,22 @@ function IconCube() {
     <svg {...iconProps}>
       <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
       <path d="M12 21v-9M12 12l8-4.5M12 12L4 7.5" />
+    </svg>
+  )
+}
+
+function IconSun() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  )
+}
+function IconMoon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
     </svg>
   )
 }

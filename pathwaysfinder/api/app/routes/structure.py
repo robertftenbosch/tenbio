@@ -1,5 +1,6 @@
 """API routes for structure prediction via Protenix and ESM services."""
 
+import json
 import os
 from datetime import datetime, timezone
 from typing import Optional
@@ -39,6 +40,35 @@ def _service_url(service: str) -> str:
     return _SERVICE_URLS.get(service, PROTENIX_SERVICE_URL)
 
 
+def _payload_signature(payload: dict) -> tuple:
+    """Identity of a prediction independent of its display name.
+
+    Two requests with the same chains, model, and sample count produce the
+    same structure, so they can share a job.
+    """
+    return (
+        json.dumps(payload.get("sequences"), sort_keys=True),
+        payload.get("model_name"),
+        payload.get("num_samples"),
+    )
+
+
+def _find_cached_job(db: Session, payload: dict) -> Optional[PredictionJob]:
+    """Return a recent non-failed job with an identical payload, if any."""
+    sig = _payload_signature(payload)
+    rows = (
+        db.query(PredictionJob)
+        .filter(PredictionJob.last_status.in_(["queued", "running", "completed"]))
+        .order_by(PredictionJob.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    for r in rows:
+        if r.request_json and _payload_signature(r.request_json) == sig:
+            return r
+    return None
+
+
 @router.post("/predict", response_model=StructurePredictResponse)
 async def predict_structure(
     request: StructurePredictRequest,
@@ -61,6 +91,15 @@ async def predict_structure(
         "num_samples": request.num_samples,
     }
     service_label = "ESM" if service == "esm" else "Protenix"
+
+    # Reuse an identical prediction instead of burning another GPU run (item 4).
+    cached = _find_cached_job(db, payload)
+    if cached is not None:
+        return StructurePredictResponse(
+            job_id=cached.id,
+            status=cached.last_status or "queued",
+            message="Reusing an existing prediction with identical input.",
+        )
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         try:

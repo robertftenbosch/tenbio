@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react'
 import { GeneRef, PathwayCandidatesResponse, ReactionStep } from '../../types/design'
 import { Part } from '../../types/parts'
 import { getKeggGeneSequence } from '../../api/external'
+import { StructurePreviewModal } from '../StructurePredictor/StructurePreviewModal'
+import { PathwayStructureGallery } from '../StructurePredictor/PathwayStructureGallery'
 
 interface Props {
   result: PathwayCandidatesResponse
@@ -174,20 +176,20 @@ function ReactionRow({
 export function PathwayResult({ result, onUseDesign, onPredictStructure }: Props) {
   const [busyGene, setBusyGene] = useState<string | null>(null)
   const [geneError, setGeneError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ sequence: string; name: string } | null>(null)
+  const [showGallery, setShowGallery] = useState(false)
 
   const handleView3D = async (gene: GeneRef) => {
-    if (!onPredictStructure) return
     setBusyGene(gene.id)
     setGeneError(null)
     try {
       const seq = await getKeggGeneSequence(gene.id, 'aaseq')
       if (!seq) {
-        setGeneError(
-          `Geen eiwitsequentie gevonden voor ${gene.name || gene.id} in KEGG.`
-        )
+        setGeneError(`Geen eiwitsequentie gevonden voor ${gene.name || gene.id} in KEGG.`)
         return
       }
-      onPredictStructure(seq, gene.name || gene.id)
+      // Inline 3D preview instead of switching tabs (item 2).
+      setPreview({ sequence: seq, name: gene.name || gene.id })
     } catch {
       setGeneError(`Ophalen van de sequentie voor ${gene.name || gene.id} mislukte.`)
     } finally {
@@ -284,10 +286,26 @@ export function PathwayResult({ result, onUseDesign, onPredictStructure }: Props
         </button>
       </div>
 
-      {onPredictStructure && (
-        <div className="text-xs text-gray-500">
-          Tip: klik op <span className="font-medium text-bio-green-700">3D</span> naast een gen
-          om het eiwit te voorspellen en te bekijken in de 3D-viewer.
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setShowGallery((s) => !s)}
+          disabled={selectedGenes.length === 0}
+          className="px-4 py-2 rounded-lg border border-bio-green-300 text-bio-green-700 font-medium hover:bg-bio-green-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+        >
+          {showGallery ? 'Verberg 3D-galerij' : `Bekijk alle eiwitten in 3D (${selectedGenes.length})`}
+        </button>
+        <span className="text-xs text-gray-500">
+          Of klik op <span className="font-medium text-bio-green-700">3D</span> naast een enkel gen
+          voor een directe preview.
+        </span>
+      </div>
+
+      {showGallery && selectedGenes.length > 0 && (
+        <div className="rounded-lg border border-gray-200 bg-gray-50/60 dark:bg-slate-900/40 p-4">
+          <PathwayStructureGallery
+            genes={selectedGenes.map(({ gene }) => ({ id: gene.id, name: gene.name || gene.id }))}
+          />
         </div>
       )}
 
@@ -323,13 +341,21 @@ export function PathwayResult({ result, onUseDesign, onPredictStructure }: Props
                   step={step}
                   selected={selected.has(step.reaction_id)}
                   onToggle={() => toggle(step.reaction_id)}
-                  onView3D={onPredictStructure ? handleView3D : undefined}
+                  onView3D={handleView3D}
                   busyGene={busyGene}
                 />
               ))}
             </div>
           </div>
         ))}
+
+      <StructurePreviewModal
+        open={!!preview}
+        onClose={() => setPreview(null)}
+        sequence={preview?.sequence ?? ''}
+        name={preview?.name ?? ''}
+        onOpenFull={onPredictStructure ? (seq, nm) => onPredictStructure(seq, nm) : undefined}
+      />
     </div>
   )
 }
