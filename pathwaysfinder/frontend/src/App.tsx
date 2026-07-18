@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PartsList } from './components/PartsLibrary/PartsList'
 import { SearchFilter, FilterOptions } from './components/PartsLibrary/SearchFilter'
 import { UnifiedSearch } from './components/UnifiedSearch/UnifiedSearch'
@@ -10,13 +10,13 @@ import { Part } from './types/parts'
 
 type Tab = 'library' | 'search' | 'ai' | 'designer' | 'optimizer' | 'structure'
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'library', label: 'Parts Library' },
-  { id: 'search', label: 'Search Databases' },
-  { id: 'ai', label: 'AI Designer' },
-  { id: 'designer', label: 'Pathway Designer' },
-  { id: 'optimizer', label: 'Codon Optimizer' },
-  { id: 'structure', label: 'Structure Predictor' },
+const TABS: { id: Tab; label: string; hint: string; icon: ReactNode }[] = [
+  { id: 'library', label: 'Parts Library', hint: 'Lokale genetische onderdelen', icon: <IconLibrary /> },
+  { id: 'search', label: 'Search Databases', hint: 'KEGG · UniProt · iGEM', icon: <IconSearch /> },
+  { id: 'ai', label: 'AI Designer', hint: 'Doel → pathway via LLM', icon: <IconSpark /> },
+  { id: 'designer', label: 'Pathway Designer', hint: 'Construct op canvas', icon: <IconFlow /> },
+  { id: 'optimizer', label: 'Codon Optimizer', hint: 'Optimaliseer per host', icon: <IconTune /> },
+  { id: 'structure', label: '3D Structure', hint: 'Voorspel & bekijk 3D', icon: <IconCube /> },
 ]
 
 function App() {
@@ -41,37 +41,62 @@ function App() {
     setActiveTab('designer')
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-bio-green-700 text-white shadow-lg">
-        <div className="max-w-7xl mx-auto px-4 py-6">
-          <h1 className="text-3xl font-bold">Tenbio Pathways Finder</h1>
-          <p className="text-bio-green-100 mt-1">
-            Design genetic pathways for synthetic biology
-          </p>
-        </div>
+  const activeMeta = TABS.find((t) => t.id === activeTab)!
 
-        {/* Tabs */}
-        <div className="max-w-7xl mx-auto px-4">
-          <nav className="flex gap-1 flex-wrap">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 font-medium rounded-t-lg transition-colors ${
-                  activeTab === tab.id
-                    ? 'bg-gray-50 text-bio-green-700'
-                    : 'text-bio-green-100 hover:text-white hover:bg-bio-green-600'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
+  return (
+    <div className="min-h-screen bg-slate-50 text-gray-900">
+      {/* Header */}
+      <header className="bg-gradient-to-br from-bio-green-800 via-bio-green-700 to-emerald-600 text-white shadow-lg">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
+          <Logo />
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Tenbio</h1>
+            <p className="text-bio-green-100 text-sm sm:text-base">
+              Metabolic Pathway Designer — van doel naar bouwbaar construct
+            </p>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8">
+      {/* Sticky tab bar */}
+      <div className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-gray-200 shadow-sm">
+        <nav className="max-w-7xl mx-auto px-2 sm:px-4 flex gap-1 overflow-x-auto no-scrollbar">
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`group relative flex items-center gap-2 px-3 sm:px-4 py-3 whitespace-nowrap text-sm font-medium transition-colors ${
+                  active ? 'text-bio-green-700' : 'text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                <span
+                  className={`transition-colors ${active ? 'text-bio-green-600' : 'text-gray-400 group-hover:text-gray-600'}`}
+                >
+                  {tab.icon}
+                </span>
+                {tab.label}
+                <span
+                  className={`absolute left-2 right-2 -bottom-px h-0.5 rounded-full transition-all ${
+                    active ? 'bg-bio-green-600' : 'bg-transparent'
+                  }`}
+                />
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+        {/* Section heading derived from the active tab */}
+        <div className="mb-6">
+          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-bio-green-600">
+            {activeMeta.icon}
+            <span>{activeMeta.hint}</span>
+          </div>
+        </div>
+
         {activeTab === 'library' && (
           <>
             <SearchFilter filters={filters} onFilterChange={setFilters} />
@@ -80,14 +105,16 @@ function App() {
         )}
         {activeTab === 'search' && (
           <>
-            <h2 className="text-xl font-semibold text-gray-900 mb-4">Search Databases</h2>
+            <h2 className="text-xl font-semibold text-gray-900 mb-2">Search Databases</h2>
             <p className="text-gray-600 mb-6">
-              Search across local parts, KEGG pathways, UniProt proteins, and iGEM BioBricks.
+              Zoek over lokale parts, KEGG-pathways, UniProt-eiwitten en iGEM BioBricks.
             </p>
             <UnifiedSearch onPredictStructure={navigateToStructure} />
           </>
         )}
-        {activeTab === 'ai' && <AIDesigner onUseDesign={handleAIDesignHandoff} />}
+        {activeTab === 'ai' && (
+          <AIDesigner onUseDesign={handleAIDesignHandoff} onPredictStructure={navigateToStructure} />
+        )}
         {activeTab === 'designer' && (
           <PathwayDesigner
             injectedImportedParts={pendingDesignerParts}
@@ -96,19 +123,100 @@ function App() {
         )}
         {activeTab === 'optimizer' && <CodonOptimizer />}
         {activeTab === 'structure' && (
-          <StructurePredictor
-            initialSequence={structureSequence}
-            initialName={structureName}
-          />
+          <StructurePredictor initialSequence={structureSequence} initialName={structureName} />
         )}
       </main>
 
-      <footer className="bg-gray-100 border-t mt-12">
-        <div className="max-w-7xl mx-auto px-4 py-4 text-center text-gray-500 text-sm">
-          Tenbio - Metabolic Pathway Designer for Synthetic Biology
+      <footer className="border-t border-gray-200 mt-12">
+        <div className="max-w-7xl mx-auto px-4 py-6 text-center text-gray-400 text-sm">
+          Tenbio — Metabolic Pathway Designer for Synthetic Biology
         </div>
       </footer>
     </div>
+  )
+}
+
+/* -------------------------------- Logo -------------------------------- */
+
+function Logo() {
+  return (
+    <div className="shrink-0 w-11 h-11 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M7 3c0 4 10 6 10 9s-10 5-10 9M17 3c0 4-10 6-10 9s10 5 10 9"
+          stroke="white"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <path d="M8.5 6.5h7M8 12h8M8.5 17.5h7" stroke="white" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+      </svg>
+    </div>
+  )
+}
+
+/* ------------------------------ Tab icons ----------------------------- */
+
+const iconProps = {
+  width: 18,
+  height: 18,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+}
+
+function IconLibrary() {
+  return (
+    <svg {...iconProps}>
+      <path d="M4 5v14M8 5v14" />
+      <rect x="11" y="5" width="9" height="14" rx="1" />
+    </svg>
+  )
+}
+function IconSearch() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M20 20l-3.5-3.5" />
+    </svg>
+  )
+}
+function IconSpark() {
+  return (
+    <svg {...iconProps}>
+      <path d="M12 3l1.8 4.8L18 9.5l-4.2 1.7L12 16l-1.8-4.8L6 9.5l4.2-1.7L12 3z" />
+      <path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15z" />
+    </svg>
+  )
+}
+function IconFlow() {
+  return (
+    <svg {...iconProps}>
+      <rect x="3" y="9" width="6" height="6" rx="1" />
+      <rect x="15" y="4" width="6" height="6" rx="1" />
+      <rect x="15" y="14" width="6" height="6" rx="1" />
+      <path d="M9 12h3M12 12V7h3M12 12v5h3" />
+    </svg>
+  )
+}
+function IconTune() {
+  return (
+    <svg {...iconProps}>
+      <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="8" cy="12" r="2" />
+      <circle cx="14" cy="18" r="2" />
+    </svg>
+  )
+}
+function IconCube() {
+  return (
+    <svg {...iconProps}>
+      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+      <path d="M12 21v-9M12 12l8-4.5M12 12L4 7.5" />
+    </svg>
   )
 }
 

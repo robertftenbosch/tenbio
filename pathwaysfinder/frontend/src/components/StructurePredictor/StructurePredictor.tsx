@@ -422,7 +422,7 @@ export function StructurePredictor({ initialSequence, initialName }: StructurePr
 
           {/* 3D Viewer */}
           {currentJob.status === 'completed' && currentJob.structure_available && (
-            <StructureViewer jobId={currentJob.job_id} />
+            <StructureViewer jobId={currentJob.job_id} title={name || undefined} />
           )}
         </div>
       )}

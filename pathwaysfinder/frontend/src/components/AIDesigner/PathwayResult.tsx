@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { GeneRef, PathwayCandidatesResponse, ReactionStep } from '../../types/design'
 import { Part } from '../../types/parts'
+import { getKeggGeneSequence } from '../../api/external'
 
 interface Props {
   result: PathwayCandidatesResponse
@@ -10,6 +11,11 @@ interface Props {
    * off to the Pathway Designer canvas as importedParts.
    */
   onUseDesign: (parts: Part[]) => void
+  /**
+   * Called to preview a candidate gene's protein in the 3D Structure
+   * Predictor. Receives the fetched amino-acid sequence and a name.
+   */
+  onPredictStructure?: (sequence: string, name?: string) => void
 }
 
 const DEPTH_COLORS: Record<number, string> = {
@@ -47,10 +53,14 @@ function ReactionRow({
   step,
   selected,
   onToggle,
+  onView3D,
+  busyGene,
 }: {
   step: ReactionStep
   selected: boolean
   onToggle: () => void
+  onView3D?: (gene: GeneRef) => void
+  busyGene: string | null
 }) {
   const depthClass = DEPTH_COLORS[step.depth] ?? DEPTH_COLORS[0]
   const hasGenes = step.candidate_genes.length > 0
@@ -103,7 +113,7 @@ function ReactionRow({
               {step.candidate_genes.map((gene) => (
                 <div
                   key={gene.id}
-                  className="text-xs flex items-baseline gap-2"
+                  className="text-xs flex items-center gap-2"
                 >
                   <span className="font-mono text-bio-green-700">
                     {gene.id}
@@ -115,6 +125,25 @@ function ReactionRow({
                     <span className="text-gray-600 truncate">
                       {gene.definition}
                     </span>
+                  )}
+                  {onView3D && (
+                    <button
+                      type="button"
+                      onClick={() => onView3D(gene)}
+                      disabled={busyGene === gene.id}
+                      title="Voorspel en bekijk het eiwit in 3D"
+                      className="ml-auto shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded border border-bio-green-300 bg-white text-bio-green-700 hover:bg-bio-green-50 disabled:opacity-50 disabled:cursor-wait transition-colors"
+                    >
+                      {busyGene === gene.id ? (
+                        <span className="inline-block w-3 h-3 rounded-full border border-bio-green-400 border-t-transparent animate-spin" />
+                      ) : (
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                          <path d="M12 21v-9M12 12l8-4.5M12 12L4 7.5" />
+                        </svg>
+                      )}
+                      3D
+                    </button>
                   )}
                 </div>
               ))}
@@ -142,7 +171,30 @@ function ReactionRow({
 }
 
 
-export function PathwayResult({ result, onUseDesign }: Props) {
+export function PathwayResult({ result, onUseDesign, onPredictStructure }: Props) {
+  const [busyGene, setBusyGene] = useState<string | null>(null)
+  const [geneError, setGeneError] = useState<string | null>(null)
+
+  const handleView3D = async (gene: GeneRef) => {
+    if (!onPredictStructure) return
+    setBusyGene(gene.id)
+    setGeneError(null)
+    try {
+      const seq = await getKeggGeneSequence(gene.id, 'aaseq')
+      if (!seq) {
+        setGeneError(
+          `Geen eiwitsequentie gevonden voor ${gene.name || gene.id} in KEGG.`
+        )
+        return
+      }
+      onPredictStructure(seq, gene.name || gene.id)
+    } catch {
+      setGeneError(`Ophalen van de sequentie voor ${gene.name || gene.id} mislukte.`)
+    } finally {
+      setBusyGene(null)
+    }
+  }
+
   const [selected, setSelected] = useState<Set<string>>(() => {
     // Default: pre-select all depth=0 reactions that have at least one gene.
     return new Set(
@@ -232,6 +284,19 @@ export function PathwayResult({ result, onUseDesign }: Props) {
         </button>
       </div>
 
+      {onPredictStructure && (
+        <div className="text-xs text-gray-500">
+          Tip: klik op <span className="font-medium text-bio-green-700">3D</span> naast een gen
+          om het eiwit te voorspellen en te bekijken in de 3D-viewer.
+        </div>
+      )}
+
+      {geneError && (
+        <div className="bg-red-50 border border-red-200 rounded p-3 text-xs text-red-700">
+          {geneError}
+        </div>
+      )}
+
       {result.notes.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-900">
           <div className="font-medium mb-1">Search notes</div>
@@ -258,6 +323,8 @@ export function PathwayResult({ result, onUseDesign }: Props) {
                   step={step}
                   selected={selected.has(step.reaction_id)}
                   onToggle={() => toggle(step.reaction_id)}
+                  onView3D={onPredictStructure ? handleView3D : undefined}
+                  busyGene={busyGene}
                 />
               ))}
             </div>
