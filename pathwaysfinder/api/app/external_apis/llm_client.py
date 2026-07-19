@@ -90,3 +90,26 @@ async def stream_chat(
                     yield chunk
     except httpx.ConnectError as e:
         raise LLMServiceError(f"LLM service unreachable: {e}") from e
+
+
+async def chat(
+    messages: list[dict],
+    *,
+    temperature: float = 0.2,
+    max_tokens: int = 2048,
+    timeout: float = 120.0,
+) -> str:
+    """Non-streaming chat completion. Returns the assistant text content."""
+    payload = {"messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.post(f"{LLM_SERVICE_URL}/chat", json=payload)
+    except httpx.ConnectError as e:
+        raise LLMServiceError(f"LLM service unreachable: {e}") from e
+    if r.status_code != 200:
+        try:
+            detail = r.json().get("detail", r.text)
+        except Exception:
+            detail = r.text
+        raise LLMServiceError(f"LLM service error ({r.status_code}): {detail}")
+    return r.json().get("content", "")

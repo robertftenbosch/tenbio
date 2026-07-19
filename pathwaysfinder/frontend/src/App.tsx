@@ -6,9 +6,10 @@ import { PathwayDesigner } from './components/PathwayCanvas/PathwayDesigner'
 import { CodonOptimizer } from './components/CodonOptimizer/CodonOptimizer'
 import { StructurePredictor } from './components/StructurePredictor/StructurePredictor'
 import { AIDesigner } from './components/AIDesigner/AIDesigner'
+import { ScienceRadar } from './components/ScienceRadar/ScienceRadar'
 import { Part } from './types/parts'
 
-type Tab = 'library' | 'search' | 'ai' | 'designer' | 'optimizer' | 'structure'
+type Tab = 'library' | 'search' | 'ai' | 'designer' | 'optimizer' | 'structure' | 'radar'
 
 const TABS: { id: Tab; label: string; hint: string; icon: ReactNode }[] = [
   { id: 'library', label: 'Parts Library', hint: 'Lokale genetische onderdelen', icon: <IconLibrary /> },
@@ -17,6 +18,7 @@ const TABS: { id: Tab; label: string; hint: string; icon: ReactNode }[] = [
   { id: 'designer', label: 'Pathway Designer', hint: 'Construct op canvas', icon: <IconFlow /> },
   { id: 'optimizer', label: 'Codon Optimizer', hint: 'Optimaliseer per host', icon: <IconTune /> },
   { id: 'structure', label: '3D Structure', hint: 'Voorspel & bekijk 3D', icon: <IconCube /> },
+  { id: 'radar', label: 'Science Radar', hint: 'Actueel onderzoek & nieuws', icon: <IconRadar /> },
 ]
 
 function App() {
@@ -143,6 +145,7 @@ function App() {
         {activeTab === 'structure' && (
           <StructurePredictor initialSequence={structureSequence} initialName={structureName} />
         )}
+        {activeTab === 'radar' && <ScienceRadar />}
       </main>
 
       <footer className="border-t border-gray-200 dark:border-slate-700 mt-12">
@@ -250,6 +253,17 @@ function IconMoon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    </svg>
+  )
+}
+
+function IconRadar() {
+  return (
+    <svg {...iconProps}>
+      <path d="M12 12l6-3.5" />
+      <path d="M20.5 12a8.5 8.5 0 1 1-4.2-7.3" />
+      <path d="M17 12a5 5 0 1 1-2.5-4.3" />
+      <circle cx="12" cy="12" r="1" />
     </svg>
   )
 }
