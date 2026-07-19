@@ -208,12 +208,19 @@ async def get_genes_for_enzyme(
 @router.get("/genes/{gene_id}", response_model=GeneResponse)
 async def get_gene(
     gene_id: str,
-    include_sequence: bool = Query(False, description="Include nucleotide sequence"),
+    include_sequence: bool = Query(False, description="Include the gene sequence"),
+    seq_type: str = Query(
+        "ntseq",
+        pattern="^(ntseq|aaseq)$",
+        description="Sequence to return: 'ntseq' (nucleotide) or 'aaseq' (amino acid).",
+    ),
 ):
     """
     Get information about a specific KEGG gene.
 
-    Example: eco:b0001 (thrL gene in E. coli)
+    Example: eco:b0001 (thrL gene in E. coli). Pass seq_type=aaseq together
+    with include_sequence=true to get the protein sequence for 3D structure
+    prediction.
     """
     info = await get_gene_info(gene_id)
     if not info:
@@ -227,6 +234,6 @@ async def get_gene(
     )
 
     if include_sequence:
-        result.sequence = await get_gene_sequence(gene_id)
+        result.sequence = await get_gene_sequence(gene_id, seq_type)
 
     return result

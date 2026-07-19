@@ -84,9 +84,12 @@ export async function getKeggPathwayGenes(pathwayId: string, includeSequence = f
   return response.json()
 }
 
-export async function getKeggGeneSequence(geneId: string): Promise<string | null> {
+export async function getKeggGeneSequence(
+  geneId: string,
+  seqType: 'ntseq' | 'aaseq' = 'ntseq'
+): Promise<string | null> {
   const response = await fetch(
-    `${API_BASE}/kegg/genes/${encodeURIComponent(geneId)}?include_sequence=true`
+    `${API_BASE}/kegg/genes/${encodeURIComponent(geneId)}?include_sequence=true&seq_type=${seqType}`
   )
   if (!response.ok) return null
   const data = await response.json()

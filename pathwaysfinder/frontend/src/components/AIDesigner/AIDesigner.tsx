@@ -13,6 +13,11 @@ interface Props {
    * Parts to hand off to the Pathway Designer canvas.
    */
   onUseDesign: (parts: Part[]) => void
+  /**
+   * Called to preview a designed gene's protein in the 3D Structure
+   * Predictor. Receives the amino-acid sequence and a display name.
+   */
+  onPredictStructure?: (sequence: string, name?: string) => void
 }
 
 const EXAMPLE_QUERIES = [
@@ -31,7 +36,7 @@ const HOST_OPTIONS: { code: string; label: string }[] = [
   { code: 'ppa', label: 'P. pastoris (ppa)' },
 ]
 
-export function AIDesigner({ onUseDesign }: Props) {
+export function AIDesigner({ onUseDesign, onPredictStructure }: Props) {
   const [query, setQuery] = useState('')
   const [host, setHost] = useState('eco')
   const [maxDepth, setMaxDepth] = useState(2)
@@ -223,6 +228,7 @@ export function AIDesigner({ onUseDesign }: Props) {
             <PathwayResult
               result={result.pathway_candidates}
               onUseDesign={onUseDesign}
+              onPredictStructure={onPredictStructure}
             />
           ) : result.intent.target.kegg_id ? (
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-900">
